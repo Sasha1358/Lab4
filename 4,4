@@ -1,0 +1,115 @@
+#include <Wire.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_BMP280.h>
+#include "SPIFFS.h" // Бібліотека для роботи з внутрішньою пам'яттю ESP32
+
+// --- Налаштування контактів (пінів) ---
+#define ONE_WIRE_BUS 4 // Пін для термометра DS18B20
+#define LDR_PIN 34      // Пін для датчика світла
+
+// --- Підключаємо сенсори ---
+OneWire oneWire(ONE_WIRE_BUS);
+DallasTemperature sensors(&oneWire);
+Adafruit_BMP280 bmp; // Датчик тиску та температури
+
+// --- Таймер ---
+unsigned long previousMillis = 0;
+const long interval = 5000; // Робити запис кожні 5 секунд (5000 мілісекунд)
+
+// Назва файлу, де будуть лежати дані
+const char* filename = "/data.csv"; 
+
+// Функція для збору даних і запису їх у пам'ять
+void logData(unsigned long timestamp) {
+  // Опитуємо датчики
+  sensors.requestTemperatures();
+  float tempDS = sensors.getTempCByIndex(0);    // Температура з першого датчика DS
+  float tempBMP = bmp.readTemperature();        // Температура з датчика BMP
+  float pressure = bmp.readPressure() / 100.0F; // Тиск у гектопаскалях
+  int lightLevel = analogRead(LDR_PIN);         // Рівень світла (число)
+
+  // Збираємо всі дані в один рядок, розділений комами
+  String dataString = String(timestamp) + "," + String(tempDS, 2) + "," + 
+                      String(tempBMP, 2) + "," + String(pressure, 2) + "," + 
+                      String(lightLevel) + "\r\n";
+
+  // Відкриваємо файл у режимі "a" (append — дозапис у кінець файлу)
+  File file = SPIFFS.open(filename, "a");
+  if (file) {
+    file.print(dataString); // Записуємо рядок
+    file.close();           // Обов'язково закриваємо файл
+    Serial.print("Збережено: " + dataString);
+  } else {
+    Serial.println("Помилка: не вдалося відкрити файл для запису");
+  }
+}
+
+// Функція для читання всього, що ми записали
+void printFileContent() {
+  Serial.println("\n--- Вміст файлу з даними ---");
+  
+  // Відкриваємо файл у режимі "r" (read — тільки читання)
+  File file = SPIFFS.open(filename, "r");
+  if (!file) {
+    Serial.println("Помилка: файл не знайдено");
+    return;
+  }
+
+  Serial.print("Розмір файлу: ");
+  Serial.print(file.size());
+  Serial.println(" байт");
+  
+  // Поки у файлі є дані — виводимо їх у монітор порту
+  while(file.available()){
+    Serial.write(file.read());
+  }
+  file.close();
+  Serial.println("--- Читання завершено ---");
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  
+  // Запускаємо датчики
+  sensors.begin();
+  if (!bmp.begin(0x76)) {
+    Serial.println("Датчик BMP280 не знайдено! Перевірте дроти.");
+  }
+
+  // Запускаємо внутрішню пам'ять
+  if (!SPIFFS.begin(true)) {
+    Serial.println("Помилка пам'яті SPIFFS!");
+    return;
+  }
+  Serial.println("Пам'ять підключена.");
+
+  // При кожному запуску створюємо файл заново ("w" — write)
+  // Це додає заголовок таблиці (назви колонок)
+  File file = SPIFFS.open(filename, "w");
+  if (file) {
+    file.print("Timestamp(ms),Temp_DS(C),Temp_BMP(C),Press(hPa),Light\r\n");
+    file.close();
+  }
+}
+
+void loop() {
+  unsigned long currentMillis = millis();
+
+  // Якщо пройшло 5 секунд — викликаємо функцію запису
+  if (currentMillis - previousMillis >= interval) {
+    previousMillis = currentMillis;
+    logData(currentMillis);
+  }
+
+  // Якщо ми введемо слово "read" у монітор порту — ESP32 покаже вміст файлу
+  if (Serial.available() > 0) {
+    String command = Serial.readStringUntil('\n');
+    command.trim(); // Прибираємо зайві пробіли
+    if (command == "read") {
+      printFileContent();
+    }
+  }
+}
