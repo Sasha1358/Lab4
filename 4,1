@@ -1,0 +1,214 @@
+#include "soc/rtc.h"
+
+// Створюємо "цеглинку" (вузол) для дерева
+template <typename T>
+struct Node {
+    T data;         // Саме число або символ
+    Node* left;     // Гілка вліво (для менших значень)
+    Node* right;    // Гілка вправо (для більших значень)
+
+    // Коли створюємо нову цеглинку, вона поки нікуди не веде (nullptr)
+    Node(T val) {
+        data = val;
+        left = nullptr;
+        right = nullptr;
+    }
+};
+
+// Функція, яка додає значення в дерево
+template <typename T>
+Node<T>* insert(Node<T>* root, T value) {
+    // Якщо дерево порожнє — це і буде наш новий корінь
+    if (root == nullptr) {
+        return new Node<T>(value);
+    }
+
+    // Якщо нове число менше за те, що в цій клітинці — йдемо вліво
+    if (value < root->data) {
+        root->left = insert(root->left, value);
+    } 
+    // Якщо більше або таке саме — йдемо вправо
+    else {
+        root->right = insert(root->right, value);
+    }
+
+    return root; 
+}
+
+// Міняємо два елементи місцями
+template <typename T>
+void swap(T* a, T* b) {
+    T t = *a;
+    *a = *b;
+    *b = t;
+}
+
+// "Розділювач" для швидкого сортування:
+// Ставить великі числа праворуч, а малі ліворуч від обраного числа
+template <typename T>
+int partition(T arr[], int low, int high) {
+    T pivot = arr[high]; // Беремо останній елемент як орієнтир
+    int i = (low - 1);    
+
+    for (int j = low; j <= high - 1; j++) {
+        if (arr[j] < pivot) { 
+            i++;
+            swap(&arr[i], &arr[j]);
+        }
+    }
+    swap(&arr[i + 1], &arr[high]);
+    return (i + 1);
+}
+
+// Сама функція швидкого сортування
+template <typename T>
+void quickSort(T arr[], int low, int high) {
+    if (low < high) {
+        // Знаходимо центр (після того як розставили числа навколо орієнтира)
+        int pi = partition(arr, low, high);
+        // Сортуємо окремо ліву і праву частини
+        quickSort(arr, low, pi - 1);
+        quickSort(arr, pi + 1, high);
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    // Виставляємо швидкість процесора на максимум
+    setCpuFrequencyMhz(240);
+    delay(10);
+    Serial.println("Починаємо тести...");
+
+    // Задаємо розміри для різних типів масивів
+    const int sizeofIntArr = 1000;
+    const int sizeofDoubleArr = 100;
+    const int sizeofCharArr = 50;
+    const int sizeofFloatArr = 500;
+
+    // Створюємо самі масиви
+    static int intArray[sizeofIntArr];
+    static double doubleArray[sizeofDoubleArr];
+    static char charArray[sizeofCharArr];
+    static float floatArray[sizeofFloatArr];
+
+    unsigned long startTime, endTime, timeTaken;
+    uint32_t memBefore, memAfter, memUsed; 
+    
+    // Масиви, куди запишемо результати часу та пам'яті
+    unsigned long resultsTime[8]; 
+    uint32_t resultsMem[8];       
+
+    // Заповнюємо всі масиви випадковими даними
+    for (int i = 0; i < sizeofIntArr; i++) intArray[i] = esp_random() % 1000; 
+    for (int i = 0; i < sizeofDoubleArr; i++) doubleArray[i] = (double)(esp_random() % 100);   
+    for (int i = 0; i < sizeofCharArr; i++) charArray[i] = 'a' + (esp_random() % 26);
+    for (int i = 0; i < sizeofFloatArr; i++) floatArray[i] = (esp_random() % 1000) / 100.0f;
+
+    // --- БЛОК 1: ТЕСТУЄМО ШВИДКЕ СОРТУВАННЯ ---
+
+    // Сортуємо цілі числа (int)
+    memBefore = ESP.getFreeHeap(); // Міряємо пам'ять ДО
+    startTime = micros();          // Міряємо час ДО
+    quickSort(intArray, 0, sizeofIntArr - 1);
+    endTime = micros();            // Час ПІСЛЯ
+    memAfter = ESP.getFreeHeap();  // Пам'ять ПІСЛЯ
+    resultsTime[0] = endTime - startTime;
+    resultsMem[0] = memBefore - memAfter;
+
+    // Сортуємо дробові числа (double)
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    quickSort(doubleArray, 0, sizeofDoubleArr - 1);
+    endTime = micros();
+    resultsTime[1] = endTime - startTime;
+    resultsMem[1] = memBefore - memAfter;
+
+    // Сортуємо символи (char)
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    quickSort(charArray, 0, sizeofCharArr - 1);
+    endTime = micros();
+    resultsTime[2] = endTime - startTime;
+    resultsMem[2] = memBefore - memAfter;
+
+    // Сортуємо float
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    quickSort(floatArray, 0, sizeofFloatArr - 1);
+    endTime = micros();
+    resultsTime[3] = endTime - startTime;
+    resultsMem[3] = memBefore - memAfter;
+
+    // Виводимо в консоль те, що вийшло
+    Serial.println("\nМасиви після сортування:");
+    Serial.print("Int: "); for (int i = 0; i < 10; i++) Serial.printf("%d ", intArray[i]); // виведемо лише перші 10
+    Serial.println("...");
+    // (Аналогічно можна вивести інші типи, якщо треба)
+
+    // --- БЛОК 2: ТЕСТУЄМО ПОБУДОВУ ДЕРЕВ ---
+    
+    Serial.println("\nСтворюємо нові випадкові дані для дерев...");
+    // Знову заповнюємо масиви рандомом
+    for (int i = 0; i < sizeofIntArr; i++) intArray[i] = esp_random() % 1000;
+    for (int i = 0; i < sizeofDoubleArr; i++) doubleArray[i] = (double)(esp_random() % 10000) / 100.0;
+    for (int i = 0; i < sizeofCharArr; i++) charArray[i] = 'a' + (esp_random() % 26);
+    for (int i = 0; i < sizeofFloatArr; i++) floatArray[i] = (float)(esp_random() % 1000) / 10.0f;
+
+    // Будуємо дерево для цілих чисел
+    Node<int>* rootInt = nullptr;
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    for(int i = 0; i < sizeofIntArr; i++) rootInt = insert(rootInt, intArray[i]); 
+    resultsTime[4] = micros() - startTime;
+    resultsMem[4] = memBefore - ESP.getFreeHeap();
+
+    // Будуємо дерево для double
+    Node<double>* rootDouble = nullptr;
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    for(int i = 0; i < sizeofDoubleArr; i++) rootDouble = insert(rootDouble, doubleArray[i]); 
+    resultsTime[5] = micros() - startTime;
+    resultsMem[5] = memBefore - ESP.getFreeHeap();
+
+    // Будуємо дерево для float
+    Node<float>* rootFloat = nullptr;
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    for(int i = 0; i < sizeofFloatArr; i++) {
+        rootFloat = insert(rootFloat, floatArray[i]);
+        if (i % 50 == 0) yield(); // Коротка пауза, щоб процесор не "завис"
+    }
+    resultsTime[6] = micros() - startTime;
+    resultsMem[6] = memBefore - ESP.getFreeHeap();
+
+    // Будуємо дерево для символів
+    Node<char>* rootChar = nullptr;
+    memBefore = ESP.getFreeHeap();
+    startTime = micros();
+    for(int i = 0; i < sizeofCharArr; i++) {
+        rootChar = insert(rootChar, charArray[i]);
+        if (i % 50 == 0) yield(); 
+    }
+    resultsTime[7] = micros() - startTime;
+    resultsMem[7] = memBefore - ESP.getFreeHeap();
+
+    // --- ФІНАЛЬНИЙ ЗВІТ ---
+    Serial.println("\n--- РЕЗУЛЬТАТИ ---");
+    Serial.println("Тип, Розмір, Що робили, Час (мкс), Пам'ять (байт)");
+
+    String names[] = {"Int", "Double", "Char", "Float"};
+    int sizes[] = {sizeofIntArr, sizeofDoubleArr, sizeofCharArr, sizeofFloatArr};
+
+    // Виводимо дані по сортуванню
+    for (int i = 0; i < 4; i++) {
+        Serial.printf("%s, %d, Сортування, %lu, %u\n", names[i].c_str(), sizes[i], resultsTime[i], resultsMem[i]);
+    }
+    // Виводимо дані по деревах
+    for (int i = 0; i < 4; i++) {
+        Serial.printf("%s, %d, Побудова дерева, %lu, %u\n", names[i].c_str(), sizes[i], resultsTime[i+4], resultsMem[i+4]);
+    }
+}
+
+void loop() {
+    // Тут нічого не робимо
+}
