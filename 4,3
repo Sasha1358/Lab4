@@ -1,0 +1,80 @@
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+// Налаштування датчика
+OneWire oneWire(4); // Датчик підключений до 4-го піна
+DallasTemperature sensors(&oneWire);
+
+// Константи
+const int NUM_READINGS = 10;    // Скільки разів будемо міряти температуру
+float raw_temperatures[NUM_READINGS];      // Список для "брудних" даних (з шумом)
+float filtered_temperatures[NUM_READINGS]; // Список для "чистих" даних (після фільтра)
+
+// Налаштування фільтра Кальмана (його "характер")
+float last_estimate = 0; // Тут зберігаємо останнє підраховане "ідеальне" значення
+float Err_disp = 1.0;    // Наскільки ми не впевнені у своїх розрахунках (помилка)
+float Q = 0.022;         // Наскільки швидко може мінятися температура насправді
+float R = 0.617;         // Наскільки сильно "бреше" або шумить сам датчик
+
+void setup() {
+  Serial.begin(9600);
+  sensors.begin();
+  
+  Serial.println("Починаємо збір даних...");
+  
+  // Крок 1: Просто збираємо 10 значень з датчика
+  for(int i = 0; i < NUM_READINGS; i++) {
+    sensors.requestTemperatures(); // Просимо датчик виміряти температуру
+    raw_temperatures[i] = sensors.getTempCByIndex(0); // Записуємо результат
+    
+    Serial.print("Вимір ["); Serial.print(i + 1); Serial.print("]: ");
+    Serial.print(raw_temperatures[i]); Serial.println(" °C");
+    
+    delay(1000); // Чекаємо 1 секунду перед наступним заміром
+  }
+  
+  Serial.println("\nДані зібрано. Починаємо очищення фільтром Кальмана...\n");
+  
+  // Починаємо фільтрацію з найпершого отриманого значення
+  last_estimate = raw_temperatures[0];
+  
+  Serial.println("Сирі (°C)\tОчищені (°C)\tРізниця");
+  Serial.println("--------------------------------------------------");
+
+  // Крок 2: Проходимо по кожному зібраному значенню і "вирівнюємо" його
+  for(int i = 0; i < NUM_READINGS; i++) {
+    float measured_temp = raw_temperatures[i]; // Те, що наміряв датчик
+    
+    // 1. Прогнозуємо: думаємо, що температура лишилася такою ж, як була мить тому
+    float predicted_temp = last_estimate;     
+    float P_temp = Err_disp + Q; // Рахуємо, наскільки зросла помилка прогнозу
+    
+    // 2. Рахуємо коефіцієнт підсилення (кому більше вірити: собі чи датчику?)
+    float K = P_temp * (1.0 / (P_temp + R));
+    
+    // 3. Знаходимо золоту середину: змішуємо наш прогноз і дані з датчика
+    float estimated_temp = predicted_temp + K * (measured_temp - predicted_temp);
+    
+    // 4. Оновлюємо нашу "впевненість", щоб використати її наступного разу
+    float P = (1.0 - K) * P_temp;
+    
+    // Зберігаємо результат у список чистих даних
+    filtered_temperatures[i] = estimated_temp;
+    
+    // Виводимо красиву таблицю в консоль
+    Serial.print(measured_temp, 3); // Сире значення
+    Serial.print("\t\t");
+    Serial.print(estimated_temp, 3); // Відфільтроване значення
+    Serial.print("\t\t\t");
+    Serial.println(abs(measured_temp - estimated_temp), 3); // Наскільки фільтр змінив дані
+    
+    // Запам'ятовуємо ці значення для наступного кроку (ітерації)
+    Err_disp = P;
+    last_estimate = estimated_temp;
+  }
+  Serial.println("\nВсе готово.");
+}
+
+void loop() {
+  // Тут порожньо, бо ми зробили все один раз при ввімкненні
+}
