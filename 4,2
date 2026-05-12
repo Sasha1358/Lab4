@@ -1,0 +1,92 @@
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+// Налаштування "заліза"
+const int ONE_WIRE_BUS = 4;    // Номер піна, куди підключено датчик
+const int NUM_SAMPLES = 100;   // Скільки разів будемо міряти температуру
+const int INTERVAL_MS = 200;   // Пауза між замірами (0.2 секунди)
+const int WINDOW_SIZE = 5;     // Розмір "вікна" для фільтра (беремо 5 сусідніх значень)
+
+// Створюємо об'єкти для роботи з датчиком
+OneWire oneWire(ONE_WIRE_BUS);
+DallasTemperature sensors(&oneWire);
+
+// Списки для зберігання даних: "брудні" (сирі) та "чисті" (відфільтровані)
+float rawTemperatures[NUM_SAMPLES];
+float filteredTemperatures[NUM_SAMPLES];
+
+// Функція "очищення" даних від випадкових стрибків (Медіанний фільтр)
+void applyMedianFilter() {
+  float window[WINDOW_SIZE];   // Маленький список для 5 сусідніх чисел
+  int edge = WINDOW_SIZE / 2;  // Відступ від країв масиву
+  
+  // Спочатку просто копіюємо всі дані в новий список
+  for (int i = 0; i < NUM_SAMPLES; i++) {
+    filteredTemperatures[i] = rawTemperatures[i];
+  }
+
+  // Йдемо по списку температур (пропускаючи самі краї)
+  for (int x = edge; x < NUM_SAMPLES - edge; x++) {
+    
+    // 1. Беремо поточне число та його сусідів (всього 5 штук)
+    for (int fx = 0; fx < WINDOW_SIZE; fx++) {
+      window[fx] = rawTemperatures[x + fx - edge];
+    }
+    
+    // 2. Сортуємо ці 5 чисел від найменшого до найбільшого
+    for (int i = 0; i < WINDOW_SIZE - 1; i++) {
+      for (int j = 0; j < WINDOW_SIZE - i - 1; j++) {
+        if (window[j] > window[j + 1]) {
+          float temp = window[j];
+          window[j] = window[j + 1];
+          window[j + 1] = temp;
+        }
+      }
+    }
+    
+    // 3. Вибираємо середнє число зі списку (медіану)
+    // Це прибирає різкі стрибки, бо вони стають або на початку, або в кінці списку
+    filteredTemperatures[x] = window[WINDOW_SIZE / 2];
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  sensors.begin(); // Запускаємо датчик
+  
+  Serial.println("Починаємо збирати дані...");
+  
+  // Крок 1: Робимо 100 замірів температури
+  for (int i = 0; i < NUM_SAMPLES; i++) {
+    sensors.requestTemperatures();          // Просимо датчик виміряти температуру
+    rawTemperatures[i] = sensors.getTempCByIndex(0); // Записуємо результат у список
+    
+    // Виводимо в консоль поточний замір
+    Serial.print("Замір №");
+    Serial.print(i);
+    Serial.print(": ");
+    Serial.print(rawTemperatures[i]);
+    Serial.println(" °C");
+    
+    delay(INTERVAL_MS); // Чекаємо трохи перед наступним разом
+  }
+  
+  Serial.println("Збір завершено. Очищуємо дані від шумів...");
+  
+  // Крок 2: Запускаємо наш фільтр
+  applyMedianFilter();
+  
+  // Крок 3: Виводимо фінальний результат (порівняння "до" та "після")
+  Serial.println("Результат (Було -> Стало):");
+  for (int i = 0; i < NUM_SAMPLES; i++) {
+    Serial.print(i);
+    Serial.print(")\t");
+    Serial.print(rawTemperatures[i]);
+    Serial.print(" \t->\t ");
+    Serial.println(filteredTemperatures[i]);
+  }
+}
+
+void loop() {
+  // Програма виконується один раз при запуску, тому тут порожньо
+}
